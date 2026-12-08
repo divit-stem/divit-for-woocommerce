@@ -226,3 +226,8 @@ contact us with [hello@divit.com.hk](mailto:hello@divit.com.hk) or [+85262708800
 
 = 1.3.15 =
 * Feat - express checkout, single sign on
+
+== Upgrade Notice ==
+
+= 1.8.1 =
+Security update. Versions before 1.8.0 let anyone create unpaid orders in your shop without the checkout form. Please update now.
