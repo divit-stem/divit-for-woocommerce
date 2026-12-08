@@ -3,7 +3,7 @@
  * Plugin Name:       Divit Payment Gateway
  * Plugin URI:        https://developer.divit.com.hk/docs/platforms/woocommerce/overview/
  * Description:       Divit Payment Gateway for WooCommerce
- * Version:           1.8.1
+ * Version:           1.8.2
  * WC requires at least: 5.0
  * WC tested up to:   10.8.1
  * Author:            Divit team
@@ -15,7 +15,7 @@ defined( 'ABSPATH' ) || exit;
 
 require_once('utils.php');
 
-define('DIVIT_PLUGIN_VERSION', '1.8.1');
+define('DIVIT_PLUGIN_VERSION', '1.8.2');
 
 if (!class_exists('Divit_Plugin')) {
 	class Divit_Plugin {
