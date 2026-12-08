@@ -3,7 +3,7 @@ Contributors: janderson852, kyktommy, samlin-ws
 Tags: Divit,FPS,Hong Kong,Payment,Payment Gateway
 Requires at least: 5.0
 Tested up to: 7.0.0
-Stable tag: 1.8.1
+Stable tag: 1.8.2
 Requires PHP: 7.4
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
@@ -83,6 +83,15 @@ contact us with [hello@divit.com.hk](mailto:hello@divit.com.hk) or [+85262708800
 3. Divit FPS checkout
 
 == Changelog ==
+
+= 1.8.2 =
+* Security: A payment notice now marks an order paid only when it matches the order's own Divit payment request and total.
+* Security: Payment notices are refused when no signature key is set.
+* Security: Logs no longer hold customer details, payment tokens or request headers.
+* Fix: A payment notice sent twice no longer changes the order again.
+* Fix: An order with a zero total is no longer sent to Divit.
+* Fix: Works again on WordPress versions before 5.9 with PHP 7.4.
+* Fix: A Divit payment is accepted when the shopper changed the payment method but has not paid with it.
 
 = 1.8.1 =
 * Fix: Payment amount rounding.
@@ -229,5 +238,5 @@ contact us with [hello@divit.com.hk](mailto:hello@divit.com.hk) or [+85262708800
 
 == Upgrade Notice ==
 
-= 1.8.1 =
+= 1.8.2 =
 Security update. Versions before 1.8.0 let anyone create unpaid orders in your shop without the checkout form. Please update now.

@@ -10,6 +10,10 @@ if (!class_exists('DIVIT_UTILS'))
         // validate `webhook_event` callback
         // t={ts}.s1={base64_hex_binary(ts.body)}
         static function validate_webhook($signature, $secret, $body) {
+            // without a key the signature proves nothing: anyone can compute it
+            if (!is_string($secret) || $secret === '') {
+                return false;
+            }
             $strs = explode(',', $signature);
             $timestamp = '';
             $hmac = '';
@@ -26,7 +30,7 @@ if (!class_exists('DIVIT_UTILS'))
             }
             $payload = $timestamp . '.' . $body;
             $calc_hmac = base64_encode(hex2bin(hash_hmac('sha256', $payload, $secret, false)));
-            return $hmac == $calc_hmac;
+            return hash_equals($calc_hmac, $hmac);
         }
 
         static function http_request($url, $method, $body, $headers) {
@@ -90,11 +94,11 @@ if (!class_exists('DIVIT_UTILS'))
         static function to_tel($phone) {
             $phone = self::trim_all($phone);
             if (empty($phone)) return array("countryCode" => "", "tel" => "");
-            if (str_starts_with($phone, "+")) {
+            if (strpos($phone, "+") === 0) {
                 $phone = substr($phone, 1);
             }
             foreach(self::COUNTRY_TELS as $tel) {
-                if (str_starts_with($phone, $tel['countryCode'])) {
+                if (strpos($phone, $tel['countryCode']) === 0) {
                     return array(
                         "countryCode" => "+" . $tel['countryCode'], 
                         "tel" => substr($phone, strlen($tel["countryCode"]))

@@ -102,7 +102,7 @@ if (!class_exists('WC_Divit_Payment_Gateway')) {
         public function get_transaction_url($order): string
         {
             $transaction_id = $order->get_transaction_id();
-            if (str_starts_with($transaction_id, '00000000')) {
+            if (strpos($transaction_id, '00000000') === 0) {
                 return parent::get_transaction_url($order);
             }
 
@@ -259,11 +259,11 @@ if (!class_exists('WC_Divit_Payment_Gateway')) {
             $merchant_resp = $this->get_merchant($api_key);
 
             if ($merchant_resp['status_code'] != 200) {
-                self::log("get merchant fail when setup, " . json_encode($merchant_resp));
+                self::log("get merchant fail when setup, status " . $merchant_resp['status_code']);
                 return $this->reset_settings();
             }
             if (!isset($merchant_resp['body']['data'])) {
-                self::log("get merchant fail when setup, " . json_encode($merchant_resp));
+                self::log("get merchant fail when setup, status " . $merchant_resp['status_code']);
                 return $this->reset_settings();
             }
             $merchant = $merchant_resp['body']['data'];
@@ -442,10 +442,10 @@ if (!class_exists('WC_Divit_Payment_Gateway')) {
             // append current language in the redirect_uri
             $current_lang = get_locale();
             if ($current_lang != NULL) {
-                if (str_contains($redirect_uri, 'lang=')) {
+                if (strpos($redirect_uri, 'lang=') !== false) {
                     $redirect_uri = preg_replace('/lang=[a-zA-Z_\-]*[^&]/', 'lang=' . $current_lang, $redirect_uri);
                 } else {
-                    if (str_contains($redirect_uri, '?')) {
+                    if (strpos($redirect_uri, '?') !== false) {
                         $redirect_uri = str_replace('?', "?lang=$current_lang&", $redirect_uri);
                     } else {
                         $redirect_uri = $redirect_uri . "?lang=$current_lang";
@@ -484,6 +484,12 @@ if (!class_exists('WC_Divit_Payment_Gateway')) {
             // Integer cents.
             $order_total = (int) round((float) $order->get_total() * 100);
             $order_currency = $order->get_currency();
+
+            // nothing to pay: the API refuses a zero amount
+            if ($order_total <= 0) {
+                wc_add_notice(__('This order has nothing to pay, please choose another payment method.', 'wc-divit-payment-gateway'), 'error');
+                return;
+            }
 
             // tel
             $tel = DIVIT_UTILS::to_tel($order->get_billing_phone());
@@ -526,14 +532,14 @@ if (!class_exists('WC_Divit_Payment_Gateway')) {
             if ($create_order_resp['status_code'] != 200) {
                 if ($create_order_resp['status_code'] == 400) {
                     $err = $create_order_resp['body'];
-                    if ($err['code'] == 40005) {
+                    if (is_array($err) && isset($err['code']) && $err['code'] == 40005) {
                         wc_add_notice('please enter correct billing phone number, and email.', 'error');
                         return;
                     }
                 }
                 self::log("divit create order error 1001");
                 self::log($create_order_resp['status_code']);
-                self::log(json_encode($create_order_resp['body']));
+                self::log(is_array($create_order_resp['body']) && isset($create_order_resp['body']['code']) ? 'code ' . $create_order_resp['body']['code'] : 'no error code');
                 wc_add_notice('payment error (1001), please try again.', 'error');
                 return;
             }
@@ -542,7 +548,7 @@ if (!class_exists('WC_Divit_Payment_Gateway')) {
             $redirect_uri = $create_order_resp_data['redirectURI'];
 
             // exit if order is null, eg: maintenance mode
-            if (str_starts_with($create_order_id, '00000000')) {
+            if (strpos($create_order_id, '00000000') === 0) {
                 return array(
                     'result' => 'success',
                     'redirect' => $this->add_locale_to_url($redirect_uri),
@@ -550,7 +556,7 @@ if (!class_exists('WC_Divit_Payment_Gateway')) {
             }
 
             $create_order_token = $create_order_resp_data['token'];
-            self::log('created order ' . json_encode($create_order) . ', ' . json_encode($create_order_resp['body']));
+            self::log("created order, merchant reference {$merchant_ref}, divit order {$create_order_id}");
 
             // save divit order id for cancel, reference
             $order->update_meta_data('divit_order_id', $create_order_id);
@@ -576,7 +582,7 @@ if (!class_exists('WC_Divit_Payment_Gateway')) {
             $refundRef = ! empty($wc_refunds) ? (string) $wc_refunds[0]->get_id() : DIVIT_UTILS::rand_id();
             $refund_order_resp = $this->refund_order($divit_order_id, floatval($amount), $reason, $refundRef, $this->api_key);
             if ($refund_order_resp['status_code'] != 200) {
-                self::log('refund requested failed. order id: ' . $divit_order_id . ' ' . json_encode($refund_order_resp['body']));
+                self::log('refund requested failed. order id: ' . $divit_order_id . ' status ' . $refund_order_resp['status_code']);
                 $err = $refund_order_resp['body'];
                 return new WP_Error( 'error', 'unavailable to refund. please contact divit customer service.' );
             }
@@ -727,28 +733,21 @@ if (!class_exists('WC_Divit_Payment_Gateway')) {
         {
             $resp = file_get_contents('php://input');
             $json = json_decode($resp, true);
-            $headers = getallheaders();
-
-            // get signature key from header
-            $signature = '';
-            foreach($headers as $key => $value) {
-                if (strtoupper('X-Divit-Signature') == strtoupper($key)) {
-                    $signature = $value;
-                    break;
-                }
+            if (!is_array($json)) {
+                $json = array();
             }
-            $header_str = json_encode($headers);
-            if ($signature == '') {
-                $message = "callback: no signature from header, got: {$header_str}";
+
+            // get signature from header
+            $signature = isset($_SERVER['HTTP_X_DIVIT_SIGNATURE']) ? wp_unslash($_SERVER['HTTP_X_DIVIT_SIGNATURE']) : '';
+            if (!is_string($signature) || $signature == '') {
+                $message = 'callback: no signature from header';
                 self::log($message);
                 wp_send_json($message, 400);
                 exit;
             }
 
-            $message_str = json_encode($json);
-            self::log("callback: received {$message_str} {$header_str}");
-
-            $event_data = isset($json['eventData']) ? $json['eventData'] : array();
+            $event_id = isset($json['event']['eventId']) && is_int($json['event']['eventId']) ? $json['event']['eventId'] : 0;
+            $event_data = isset($json['eventData']) && is_array($json['eventData']) ? $json['eventData'] : array();
 
             // Extract merchant reference with potential case variations
             $merchant_ref = '';
@@ -767,6 +766,8 @@ if (!class_exists('WC_Divit_Payment_Gateway')) {
             } elseif (isset($event_data['orderID'])) {
                 $divit_order_id = $event_data['orderID'];
             }
+            $merchant_ref = is_scalar($merchant_ref) ? (string) $merchant_ref : '';
+            $divit_order_id = is_scalar($divit_order_id) ? (string) $divit_order_id : '';
 
             // validate signature
             $signature_key = $this->get_signature_key();
@@ -778,10 +779,14 @@ if (!class_exists('WC_Divit_Payment_Gateway')) {
                 exit;
             }
 
+            self::log("callback: received event {$event_id}, divit order '{$divit_order_id}', merchant reference '{$merchant_ref}'");
+
             // installation status test
-            if ($json['event']['eventId'] == 9000) {
-                $this->settings['installationStatus'] = 'success';
-                update_option($this->get_option_key(), $this->settings, 'yes');
+            if ($event_id == 9000) {
+                if ($this->settings['installationStatus'] != 'success') {
+                    $this->settings['installationStatus'] = 'success';
+                    update_option($this->get_option_key(), $this->settings, 'yes');
+                }
                 $message = "callback: installation status success {$merchant_ref}";
                 self::log($message);
                 wp_send_json($message);
@@ -813,7 +818,8 @@ if (!class_exists('WC_Divit_Payment_Gateway')) {
             }
 
             // If we still can't find a valid WooCommerce order, fail the callback
-            if (!$order) {
+            // (a refund has an id too, it is not an order to pay)
+            if (!$order || !is_a($order, 'WC_Order')) {
                 $message = "callback: cannot find order by divit_order_id '{$divit_order_id}' or merchant reference '{$merchant_ref}'";
                 self::log($message);
                 wp_send_json($message, 400);
@@ -823,8 +829,8 @@ if (!class_exists('WC_Divit_Payment_Gateway')) {
             $order_id = $order->get_id();
 
             // refund approved 
-            if ($json['event']['eventId'] == 2100) {
-                $is_same_order = $order->get_meta('divit_order_id', true) == $divit_order_id;
+            if ($event_id == 2100) {
+                $is_same_order = $this->is_same_divit_order($order, $divit_order_id);
                 $is_divit_payment_method = $order->get_payment_method() == $this->id;
                 if ($is_same_order && $is_divit_payment_method) {
                     $refundedAmountData = $json['eventData']['refundAmount'];
@@ -841,8 +847,8 @@ if (!class_exists('WC_Divit_Payment_Gateway')) {
             }
 
             // refund cancelled 
-            if ($json['event']['eventId'] == 4100) {
-                $is_same_order = $order->get_meta('divit_order_id', true) == $divit_order_id;
+            if ($event_id == 4100) {
+                $is_same_order = $this->is_same_divit_order($order, $divit_order_id);
                 $is_divit_payment_method = $order->get_payment_method() == $this->id;
                 if ($is_same_order && $is_divit_payment_method) {
                     $refundedAmountData = $json['eventData']['refundAmount'];
@@ -858,23 +864,8 @@ if (!class_exists('WC_Divit_Payment_Gateway')) {
                 }
             }
 
-            // cancelled order
-            if ($json['event']['eventId'] == 4000) {
-                $is_same_order = $order->get_meta('divit_order_id', true) == $divit_order_id;
-                $is_divit_payment_method = $order->get_payment_method() == $this->id;
-                $is_valid_order_status = $order->get_status() == 'pending';
-                if ($is_same_order && $is_divit_payment_method && $is_valid_order_status) {
-                    $order->add_order_note(__('divit payment is cancelled', 'wc-divit-payment-gateway'));
-                    $order->update_status('failed');
-                    $message = "callback: order is cancelled, merchant reference {$merchant_ref}";
-                    self::log($message);
-                    wp_send_json($message);
-                    exit;
-                }
-            }
-
             // only handle completed order
-            if ($json['event']['eventId'] != 2001) {
+            if ($event_id != 2001) {
                 $message = "callback: order is not completed, merchant reference {$merchant_ref}";
                 self::log($message);
                 wp_send_json($message);
@@ -882,8 +873,53 @@ if (!class_exists('WC_Divit_Payment_Gateway')) {
             }
 
 
+            // the notice must be for the payment request this order holds
+            if (!$this->is_same_divit_order($order, $divit_order_id)) {
+                $this->refuse_paid_notice($order, $divit_order_id, $merchant_ref, 'it is not the divit payment request of this order');
+            }
+
+            $is_divit_payment_method = $order->get_payment_method() == $this->id;
+            if ($order->is_paid() || $order->get_date_paid()) {
+                // the shopper changed to another payment method, paid with it, then paid the divit request too
+                if (!$is_divit_payment_method) {
+                    $this->refuse_paid_notice($order, $divit_order_id, $merchant_ref, 'the order is already paid by another payment method');
+                }
+                // the same notice sent again, also after the merchant moved the paid order to another status
+                $message = "callback: order is already paid, merchant reference {$merchant_ref}";
+                self::log($message);
+                wp_send_json($message);
+                exit;
+            }
+
+            // and for the full amount
+            if (!$this->is_order_amount($order, $event_data)) {
+                $this->refuse_paid_notice($order, $divit_order_id, $merchant_ref, 'the paid amount is not the order total');
+            }
+
+            // the shopper changed to another payment method but paid the divit request
+            if (!$is_divit_payment_method) {
+                // keep the other method's reference, the merchant may need it to release a held payment
+                $order->add_order_note(sprintf(
+                    /* translators: 1: payment method, 2: transaction id */
+                    __('Paid with divit instead of %1$s (transaction: %2$s).', 'wc-divit-payment-gateway'),
+                    $order->get_payment_method_title(),
+                    $order->get_transaction_id() ? $order->get_transaction_id() : '-'
+                ));
+                $order->set_payment_method($this);
+                $order->set_transaction_id($divit_order_id);
+            }
+
             // update order status to processing
             $order->payment_complete();
+
+            // an order status WooCommerce does not take payment for, eg: refunded
+            if (!$order->get_date_paid()) {
+                $order->add_order_note(__('A divit payment was received, but the order status does not allow payment. Please check with divit before you ship.', 'wc-divit-payment-gateway'));
+                $message = "callback: order status does not allow payment, merchant reference {$merchant_ref}";
+                self::log($message);
+                wp_send_json($message, 400);
+                exit;
+            }
 
             // Reduce stock levels
             wc_reduce_stock_levels($order_id);
@@ -897,6 +933,45 @@ if (!class_exists('WC_Divit_Payment_Gateway')) {
 
             wp_send_json($message);
             exit;
+        }
+
+        // a paid notice that is not applied: tell the merchant on the order, money may have been paid
+        private function refuse_paid_notice($order, $divit_order_id, $merchant_ref, $reason)
+        {
+            $order->add_order_note(sprintf(
+                /* translators: 1: divit order id, 2: reason */
+                __('A divit payment notice (divit order %1$s) was not applied to this order: %2$s. Please check with divit before you ship.', 'wc-divit-payment-gateway'),
+                $divit_order_id,
+                $reason
+            ));
+            $message = "callback: paid notice refused, merchant reference {$merchant_ref}: {$reason}";
+            self::log($message);
+            wp_send_json($message, 400);
+            exit;
+        }
+
+        // the notice names the divit payment request saved on this order
+        private function is_same_divit_order($order, $divit_order_id)
+        {
+            $saved = (string) $order->get_meta('divit_order_id', true);
+            return $saved !== '' && $divit_order_id !== '' && hash_equals($saved, $divit_order_id);
+        }
+
+        // the notice amount (integer cents) and currency equal the order total
+        private function is_order_amount($order, $event_data)
+        {
+            $paid = null;
+            foreach (array('OrderAmount', 'orderAmount', 'totalAmount') as $key) {
+                if (isset($event_data[$key]) && is_array($event_data[$key])) {
+                    $paid = $event_data[$key];
+                    break;
+                }
+            }
+            if (!$paid || !isset($paid['amount'], $paid['currency']) || !is_int($paid['amount'])) {
+                return false;
+            }
+            $order_total = (int) round((float) $order->get_total() * 100);
+            return $paid['amount'] === $order_total && $paid['currency'] === $order->get_currency();
         }
 
         // trigger in woocommerce_thankyou
