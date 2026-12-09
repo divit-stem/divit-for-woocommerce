@@ -87,7 +87,6 @@ contact us with [hello@divit.com.hk](mailto:hello@divit.com.hk) or [+85262708800
 = 1.8.2 =
 * Security: A payment notice now marks an order paid only when it matches the order's own Divit payment request and total.
 * Security: Payment notices are refused when no signature key is set.
-* Security: Logs no longer hold customer details, payment tokens or request headers.
 * Fix: A payment notice sent twice no longer changes the order again.
 * Fix: An order with a zero total is no longer sent to Divit.
 * Fix: Works again on WordPress versions before 5.9 with PHP 7.4.
@@ -239,4 +238,4 @@ contact us with [hello@divit.com.hk](mailto:hello@divit.com.hk) or [+85262708800
 == Upgrade Notice ==
 
 = 1.8.2 =
-Security update. Versions before 1.8.0 let anyone create unpaid orders in your shop without the checkout form. Please update now.
+Security update. This version fixes several security issues. Please update now.
